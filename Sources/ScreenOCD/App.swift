@@ -1,6 +1,7 @@
 import AppKit
 import ScreenOCDCore
 import ServiceManagement
+import UniformTypeIdentifiers
 
 @MainActor
 final class App: NSObject, NSApplicationDelegate {
@@ -16,6 +17,9 @@ final class App: NSObject, NSApplicationDelegate {
     private var aligner: Aligner?
     private var leveler: Leveler?
     private var listener: Listener?
+    private var spreader: Spreader?
+    private var choosing = false
+    private let keeper = Keeper()
     private var resizing = false
     private var holding = false         // keeps the displays together
     private var waking = 0
@@ -61,9 +65,13 @@ final class App: NSObject, NSApplicationDelegate {
             NSWorkspace.shared.notificationCenter.addObserver(forName: n, object: nil, queue: .main, using: awake)
         }
         DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main, using: awake)
+        DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.keeper.leaving() }
+        }
         for n in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
+                    self?.keeper.leaving()
                     self?.controls.noExtra()
                     self?.stop()
                     self?.keys.map = KeyMap()      // until the monitors answer again
@@ -80,8 +88,20 @@ final class App: NSObject, NSApplicationDelegate {
         controls.find()
         controls.follow(profiles.following == true)
         if profiles.keys == true { keys.turn(true) }
+        keeper.isBusy = { [weak self] in self.map { $0.needsTogether || $0.spreader != nil || $0.settling?.isValid == true } ?? true }
+        keeper.onLost = { [weak self] in
+            // It may be back before anybody asks: then nothing looks different, but the windows have moved.
+            self?.seen = [:]
+            self?.running = []
+            self?.displaysChanged()
+        }
+        if profiles.keeping == true { keeper.turn(true) }
         if matches == nil, Displays.connected().count > 1 { align() }
     }
+
+    /// These need the displays side by side.
+    private var needsTogether: Bool { aligner != nil || leveler != nil || resizing || holding }
+    private var isBusy: Bool { needsTogether || spreader != nil || choosing }
 
     /// A display can drop out for a moment and come back; act on what is there once it has been quiet for two seconds.
     private func displaysChanged() {
@@ -96,17 +116,30 @@ final class App: NSObject, NSApplicationDelegate {
         let ids = Set(now.keys)
         if let l = leveler, Set(l.displays.map(\.id)) != ids { l.finish(keep: false) }
         if let a = aligner, Set(a.displays.map(\.id)) != ids { a.finish(nil) }
+        if let s = spreader, Set(s.displays.map(\.id)) != ids { s.finish(false) }
         listener?.finish(keep: false)
+        if !keeper.isSettled(on: Displays.connected().map(\.display)) { keeper.interrupted() }
         settling?.invalidate()
         settling = Timer.scheduledTimer(withTimeInterval: 2, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 if let l = self.leveler, l.displays != Displays.connected().map(\.display) { l.finish(keep: false) }
                 if let a = self.aligner, a.displays != Displays.connected().map(\.display) { a.finish(nil) }
-                self.refresh()
+                if let s = self.spreader, s.displays != Displays.connected().map(\.display) { s.finish(false) }
+                self.settling = nil
+                self.arrangeAgain()
                 self.controls.find()
             }
         }
+    }
+
+    private func arrangeAgain() {
+        let awake = !isAsleep
+        // Another one may have come without having been noticed.
+        if !keeper.isSettled(on: Displays.connected().map(\.display)) { keeper.interrupted() }
+        if awake { keeper.putSizesBack() }
+        refresh()
+        if awake { keeper.putWindowsBack() }
     }
 
     /// While the displays slept macOS may have put them back side by side, and refused to have them moved.
@@ -115,7 +148,7 @@ final class App: NSObject, NSApplicationDelegate {
         refused = []
         waking += 1
         let turn = waking
-        refresh()
+        arrangeAgain()
         controls.find()
         guard isAsleep, let wait = again.first else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
@@ -129,6 +162,7 @@ final class App: NSObject, NSApplicationDelegate {
         aligner?.finish(nil)
         leveler?.finish(keep: false)
         listener?.finish(keep: false)
+        spreader?.finish(false)
     }
 
     /// Nil when there are none for these displays, or when they have changed places since.
@@ -146,7 +180,7 @@ final class App: NSObject, NSApplicationDelegate {
         }
         defer { seen = places(Displays.connected().map(\.display)) }
         let screens = Displays.connected(), d = screens.map(\.display)
-        let on = profiles.enabled && aligner == nil && leveler == nil && !resizing && !holding && d.count > 1
+        let on = profiles.enabled && !needsTogether && d.count > 1
         let desk = matches.flatMap { Layout.together(d, matches: $0) }
         if on, places(refused) != places(desk ?? []), let matches, let desk, !Layout.isEven(desk, matches: matches), !Displays.crispCrosses, let o = Layout.apart(d) {
             if d.map(\.frame.origin) != o { _ = Displays.move(screens.map(\.screen), to: o, forever: false) }
@@ -180,7 +214,7 @@ final class App: NSObject, NSApplicationDelegate {
                 self.holding = false
                 // Never save new sizes while the displays touch only at a corner: the pointer could not cross without us.
                 if Layout.isConnected(Displays.connected().map(\.display)) { go() } else { self.say(tr("arrange.failed"), "") }
-                if self.aligner == nil, self.leveler == nil, !self.resizing, !self.holding { self.refresh() }
+                if !self.isBusy { self.refresh() }
             }
         }
     }
@@ -199,6 +233,8 @@ final class App: NSObject, NSApplicationDelegate {
         case .cross: toggle()
         case .follow: toggleFollow()
         case .keys: toggleKeys()
+        case .keep: toggleKeeping()
+        case .undoWallpaper: undoWallpaper()
         case .login: login()
         case .undoLevels: undoLevel()
         case .quit: NSApp.terminate(nil)
@@ -209,6 +245,7 @@ final class App: NSObject, NSApplicationDelegate {
             case .align: align()
             case .level: level()
             case .listen: listen()
+            case .wallpaper: chooseWallpaper()
             case .size(let m): resize(m)
             case .undoSizes: undoSizes()
             case .allowKeys: Keys.openSettings()
@@ -234,6 +271,8 @@ final class App: NSObject, NSApplicationDelegate {
         s.canFollow = controls.canFollow
         s.follows = controls.isFollowing
         s.keys = keys.isOn
+        s.keeps = keeper.isOn
+        s.canUndoWallpaper = ids.contains { profiles.wallpapersBefore?[$0] != nil }
         s.canUndoSizes = ids.contains { profiles.sizesBefore?[$0] != nil }
         s.canUndoLevels = ids.contains { profiles.levelsBefore?[$0] != nil }
         s.opensAtLogin = SMAppService.mainApp.status == .enabled
@@ -245,11 +284,13 @@ final class App: NSObject, NSApplicationDelegate {
     private func noteKeys() {
         let n: PanelState.KeysNote = !keys.isOn ? .none : !keys.isWorking ? .permission : Keys.crispHasKeys ? .crisp : .none
         if model.state.keysNote != n { model.state.keysNote = n }
+        let ask = n == .permission || keeper.isOn && !Keeper.isAllowed
+        if model.state.needsPermission != ask { model.state.needsPermission = ask }
         if model.state.canFollow != controls.canFollow { model.state.canFollow = controls.canFollow }
     }
 
     private func align() {
-        guard aligner == nil, leveler == nil, !resizing, !holding else { return }
+        guard !isBusy else { return }
         whileTogether { [weak self] in self?.startAligning() }
     }
 
@@ -301,7 +342,7 @@ final class App: NSObject, NSApplicationDelegate {
 
     /// Changes the sizes, then asks. No answer within 15 seconds puts them back: a display may have stayed black.
     private func set(_ want: [String: Mode], kept: @escaping ([String: Mode]) -> Void) {
-        guard aligner == nil, leveler == nil, !resizing, !holding else { return }
+        guard !isBusy else { return }
         whileTogether { [weak self] in self?.change(want, kept: kept) }
     }
 
@@ -362,7 +403,7 @@ final class App: NSObject, NSApplicationDelegate {
     // MARK: Brightness and white
 
     private func level() {
-        guard aligner == nil, leveler == nil, !resizing, !holding else { return }
+        guard !isBusy else { return }
         whileTogether { [weak self] in self?.openPanels() }
     }
 
@@ -377,7 +418,7 @@ final class App: NSObject, NSApplicationDelegate {
                     guard let self else { return }
                     self.holding = false
                     defer { if self.leveler == nil { self.refresh() } }
-                    guard self.aligner == nil, self.leveler == nil, !self.resizing,
+                    guard !self.isBusy,
                           screens.map({ Displays.number($0.screen) }) == ids else { return }
                     var before: [String: Level] = [:]
                     let l = Leveler(screens, panels: panels, matches: self.matches ?? []) { [weak self] changed in
@@ -403,7 +444,7 @@ final class App: NSObject, NSApplicationDelegate {
     }
 
     private func listen() {
-        guard aligner == nil, leveler == nil, listener == nil, !resizing, !holding else { return }
+        guard !isBusy, listener == nil else { return }
         listener = Listener(controls.ears) { [weak self] _ in self?.listener = nil }
         if let l = listener, !l.start() {
             listener = nil
@@ -443,6 +484,151 @@ final class App: NSObject, NSApplicationDelegate {
         controls.follow(!controls.isFollowing)
         profiles.following = controls.isFollowing
         save()
+    }
+
+    private func toggleKeeping() {
+        keeper.turn(!keeper.isOn, asking: true)
+        profiles.keeping = keeper.isOn
+        save()
+    }
+
+    // MARK: One picture over all displays
+
+    private var pictures: URL { file.deletingLastPathComponent().appendingPathComponent("Wallpaper", isDirectory: true) }
+
+    private func chooseWallpaper() {
+        guard !isBusy, listener == nil, matches != nil else { return }
+        let p = NSOpenPanel()
+        p.allowedContentTypes = [.image]
+        p.level = .modalPanel       // must not get lost behind other windows
+        p.directoryURL = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
+        NSApp.activate(ignoringOtherApps: true)
+        choosing = true
+        p.begin { [weak self] answer in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                guard answer == .OK, let url = p.url else { return self.choosing = false }
+                // As sharp as all displays side by side can show.
+                let most = NSScreen.screens.map { max($0.frame.width, $0.frame.height) * $0.backingScaleFactor }.reduce(0, +)
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let picture = Spreader.load(url, atMost: most)
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated {
+                            self.choosing = false
+                            if let picture { self.spread(picture) } else { self.say(tr("spread.unreadable"), url.lastPathComponent) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func spread(_ picture: CGImage) {
+        let screens = Displays.connected(), key = Profiles.key(screens.map(\.display))
+        guard !isBusy, listener == nil, let matches else { return say(tr("spread.changed"), "") }
+        spreader = Spreader(screens, matches: matches, picture: picture, gap: profiles.gaps?[key].map { CGFloat($0) }) { [weak self] gap in
+            guard let self else { return }
+            let jobs = self.spreader?.jobs ?? []
+            self.spreader = nil
+            guard let gap else { return }
+            self.profiles.gaps = (self.profiles.gaps ?? [:]).merging([key: Double(gap)]) { _, new in new }
+            let folder = self.pictures
+            self.choosing = true        // until it hangs
+            DispatchQueue.global(qos: .userInitiated).async {
+                let files = Spreader.write(jobs, of: picture, into: folder)
+                DispatchQueue.main.async { MainActor.assumeIsolated {
+                    self.choosing = false
+                    func shape(_ d: Display) -> String { "\(d.id) \(d.frame.size)" }
+                    guard jobs.map({ shape($0.display) }) == Displays.connected().map({ shape($0.display) }) else { return self.say(tr("spread.changed"), "") }
+                    self.hang(files ?? [:])
+                } }
+            }
+        }
+        guard let s = spreader else { return say(tr("spread.changed"), "") }
+        controls.noExtra()
+        s.start()
+    }
+
+    private func isOurs(_ u: URL?) -> Bool { u?.deletingLastPathComponent().path == pictures.path }
+
+    private func hang(_ files: [String: URL]) {
+        let w = NSWorkspace.shared
+        var before = profiles.wallpapersBefore ?? [:], failed = files.isEmpty
+        if !files.isEmpty {
+            let keep = (try? Data(contentsOf: Self.store)).flatMap { WallpaperStore.toKeep(now: $0, before: try? Data(contentsOf: storeBefore), folder: pictures) }
+            try? FileManager.default.removeItem(at: storeBefore)
+            try? keep?.write(to: storeBefore, options: .atomic)
+        }
+        for (s, d) in Displays.connected() {
+            guard let url = files[d.id] else { continue }
+            if let old = w.desktopImageURL(for: s), !isOurs(old) {
+                let o = w.desktopImageOptions(for: s)
+                before[d.id] = .init(url: old, scaling: (o?[.imageScaling] as? NSNumber)?.uintValue, clipping: (o?[.allowClipping] as? NSNumber)?.boolValue)
+            }
+            do {
+                try w.setDesktopImageURL(url, for: s, options: [.imageScaling: NSImageScaling.scaleProportionallyUpOrDown.rawValue, .allowClipping: true])
+            } catch { failed = true }
+        }
+        profiles.wallpapersBefore = before.isEmpty ? nil : before
+        save()
+        if let record = try? Data(contentsOf: Self.store) { Spreader.tidy(pictures, record: record) }
+        if failed { say(tr("spread.failed"), "") }
+    }
+
+    private static let store = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/com.apple.wallpaper/Store/Index.plist")
+    private var storeBefore: URL { file.deletingLastPathComponent().appendingPathComponent("wallpaper-before.plist") }
+
+    /// The whole record goes back, unless another wallpaper has been chosen since.
+    private func putStoreBack() -> Bool {
+        guard let now = try? Data(contentsOf: Self.store), let before = try? Data(contentsOf: storeBefore),
+              WallpaperStore.onlyOurs(now: now, before: before, folder: pictures) else { return false }
+        // It reads its record only when it starts, and macOS starts it again at once. Not asked nicely: it would save first.
+        // Twice, should it have saved just in between.
+        for _ in 0..<2 where (try? Data(contentsOf: Self.store)) != before {
+            guard (try? before.write(to: Self.store, options: .atomic)) != nil else { return false }
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
+            p.arguments = ["-KILL", "WallpaperAgent"]
+            if (try? p.run()) != nil { p.waitUntilExit() }
+        }
+        return (try? Data(contentsOf: Self.store)) == before
+    }
+
+    private func undoWallpaper() {
+        if putStoreBack() {
+            profiles.wallpapersBefore = nil
+            // Nothing shows them any more.
+            for u in [pictures, storeBefore] { try? FileManager.default.removeItem(at: u) }
+            return save()
+        }
+        var left = profiles.wallpapersBefore ?? [:], failed = false, others: [String] = []
+        for (s, d) in Displays.connected() {
+            guard let old = left[d.id] else { continue }
+            guard isOurs(NSWorkspace.shared.desktopImageURL(for: s)) else {
+                others.append(d.id)
+                continue
+            }
+            var o: [NSWorkspace.DesktopImageOptionKey: Any] = [:]
+            o[.imageScaling] = old.scaling
+            o[.allowClipping] = old.clipping
+            if (try? NSWorkspace.shared.setDesktopImageURL(old.url, for: s, options: o)) != nil {
+                left[d.id] = nil
+            } else { failed = true }
+        }
+        profiles.wallpapersBefore = left.isEmpty ? nil : left
+        save()
+        if failed { return say(tr("spread.failed"), "") }
+        guard !others.isEmpty else { return }
+        // Another one has been chosen there since, or ours is on another desktop. macOS takes a moment to put on record what has just been set.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.profiles.wallpapersBefore == left else { return }
+                if (try? Data(contentsOf: Self.store)).map({ WallpaperStore.mentions(self.pictures, in: $0) }) ?? true { return self.say(tr("spread.elsewhere"), "") }
+                let rest = left.filter { !others.contains($0.key) }
+                self.profiles.wallpapersBefore = rest.isEmpty ? nil : rest
+                self.save()
+            }
+        }
     }
 
     private func toggleKeys() {

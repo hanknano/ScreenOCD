@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// A connected display. Frames are in global coordinates: points, origin top left, y down.
-public struct Display: Equatable {
+public struct Display: Equatable, Sendable {
     public let id: String
     public let name: String
     public var frame: CGRect
@@ -35,9 +35,9 @@ public enum Axis: String, Codable {
     func point(along: CGFloat, across: CGFloat) -> CGPoint {
         self == .vertical ? CGPoint(x: across, y: along) : CGPoint(x: along, y: across)
     }
-    func low(_ r: CGRect) -> CGFloat { self == .vertical ? r.minY : r.minX }
+    public func low(_ r: CGRect) -> CGFloat { self == .vertical ? r.minY : r.minX }
     func high(_ r: CGRect) -> CGFloat { self == .vertical ? r.maxY : r.maxX }
-    func length(_ r: CGRect) -> CGFloat { self == .vertical ? r.height : r.width }
+    public func length(_ r: CGRect) -> CGFloat { self == .vertical ? r.height : r.width }
     func near(_ r: CGRect) -> CGFloat { self == .vertical ? r.minX : r.minY }
     func far(_ r: CGRect) -> CGFloat { self == .vertical ? r.maxX : r.maxY }
 }

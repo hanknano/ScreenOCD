@@ -12,6 +12,16 @@ public struct Profiles: Codable, Equatable {
     /// Monitors follow the brightness of an Apple display; how, for each monitor.
     public var following: Bool?
     public var follows: [String: Follow]?
+    /// Windows and sizes go back after sleep and after the monitors were unplugged; needs the same permission as the keys.
+    public var keeping: Bool?
+    /// What the desktop showed before one picture was spread over all displays, and the gap it was spread with.
+    public var wallpapersBefore: [String: Wallpaper]?
+    public var gaps: [String: Double]?
+
+    public struct Wallpaper: Codable, Equatable {
+        public var url: URL, scaling: UInt?, clipping: Bool?
+        public init(url: URL, scaling: UInt?, clipping: Bool?) { self.url = url; self.scaling = scaling; self.clipping = clipping }
+    }
 
     public init() {}
 

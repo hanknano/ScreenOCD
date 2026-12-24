@@ -10,17 +10,17 @@ struct PanelState {
     var sizes: [CGDirectDisplayID: String] = [:]
     var isMatched = false, canMatch = false
     var crosses = false, canFollow = false, follows = false
-    var keys = false, keysNote = KeysNote.none
+    var keys = false, keysNote = KeysNote.none, keeps = false, needsPermission = false
     var difference: String?
     var choices: [Choice] = []
     var canHear = false
-    var canUndoSizes = false, canUndoLevels = false
+    var canUndoSizes = false, canUndoLevels = false, canUndoWallpaper = false
     var opensAtLogin = false
 }
 
 @MainActor
 final class PanelModel: ObservableObject {
-    enum Action { case align, cross, follow, keys, allowKeys, level, undoLevels, listen, size([String: Mode]), undoSizes, login, quit }
+    enum Action { case align, cross, follow, keep, keys, allowKeys, wallpaper, undoWallpaper, level, undoLevels, listen, size([String: Mode]), undoSizes, login, quit }
     @Published var state = PanelState()
     @Published var showsSizes = false
     var act: (Action) -> Void = { _ in }
@@ -40,8 +40,8 @@ struct PanelView: View {
             Desk(state: s) { model.act(.align) }
                 .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 6)
             ForEach(controls.rows) { r in DisplayRow(row: r, size: s.sizes[r.id], controls: controls) }
-            if s.isMatched || s.canFollow { tiles } else { Line() }
-            if s.keysNote == .permission { Row(icon: "hand.raised.fill", tint: .orange, title: tr("keys.permission")) { model.act(.allowKeys) } }
+            tiles
+            if s.needsPermission { Row(icon: "hand.raised.fill", tint: .orange, title: tr("keys.permission")) { model.act(.allowKeys) } }
             if s.canHear { Row(icon: "speaker.wave.2.fill", title: tr("sound")) { model.act(.listen) } }
             if s.canMatch || s.isMatched {
                 Row(icon: "circle.lefthalf.filled", title: tr("level"), undo: s.canUndoLevels ? { model.act(.undoLevels) } : nil) { model.act(.level) }
@@ -49,6 +49,9 @@ struct PanelView: View {
                     withAnimation(.smooth(duration: 0.18)) { model.showsSizes.toggle() }
                 }
                 if model.showsSizes { choices }
+                if s.isMatched {
+                    Row(icon: "photo.on.rectangle", title: tr("spread"), undo: s.canUndoWallpaper ? { model.act(.undoWallpaper) } : nil) { model.act(.wallpaper) }
+                }
                 Line()
             }
             HStack(spacing: 8) {
@@ -72,9 +75,10 @@ struct PanelView: View {
     }
 
     private var tiles: some View {
-        HStack(alignment: .top, spacing: 0) {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible())], spacing: 6) {
             if s.isMatched { Tile(icon: "arrow.left.and.right", title: tr("tile.cross"), on: s.crosses) { model.act(.cross) } }
             if s.canFollow { Tile(icon: "sun.max.fill", title: tr("tile.follow"), on: s.follows, tint: .orange) { model.act(.follow) } }
+            Tile(icon: "macwindow.on.rectangle", title: tr("tile.keep"), on: s.keeps, tint: .indigo) { model.act(.keep) }
             Tile(icon: "keyboard.fill", title: tr("tile.keys"), on: s.keys, note: s.keysNote == .crisp ? tr("keys.crisp") : nil) { model.act(.keys) }
         }
         .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 8)
@@ -188,7 +192,7 @@ private struct DisplayRow: View {
     }
 }
 
-/// A round switch with its state in words below, as in Control Center.
+/// A round switch with its state in words beside it, as in Control Center.
 private struct Tile: View {
     let icon: String, title: String, on: Bool
     var tint = Color.accentColor
@@ -197,18 +201,21 @@ private struct Tile: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 15, weight: .medium))
+            HStack(spacing: 7) {
+                Image(systemName: icon).font(.system(size: 13, weight: .medium))
                     .foregroundStyle(on ? Color.white : Color.primary.opacity(0.85))
-                    .frame(width: 38, height: 38)
+                    .frame(width: 30, height: 30)
                     .background(Circle().fill(on ? tint : Color.primary.opacity(0.12)))
-                VStack(spacing: 1) {
+                VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.system(size: 11, weight: .semibold))
                     Text(note ?? tr(on ? "on" : "off")).font(.system(size: 11)).foregroundStyle(.secondary)
                 }
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity)
+            .padding(6)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

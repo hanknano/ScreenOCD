@@ -48,7 +48,7 @@ struct Pictures {
         var s = PanelState()
         s.picture = [CGRect(x: 0, y: 0, width: 1.78, height: 1), CGRect(x: 1.78, y: -0.55, width: 1.18, height: 2.1)]
         s.sizes = [1: "2560 × 1440 · 27″", 2: "1692 × 3008 · 32″"]
-        s.isMatched = true; s.canMatch = true; s.crosses = true; s.canFollow = true; s.follows = true; s.canHear = true
+        s.isMatched = true; s.canMatch = true; s.crosses = true; s.canFollow = true; s.follows = true; s.canHear = true; s.keeps = true
         s.difference = tr("sizes.left", "3%")
         s.choices = [.init(id: 0, parts: [("Desk 27", "2304 × 1296"), ("Tower 32", "1890 × 3360")], detail: tr("sizes.left", "0.4%"), modes: [:])]
         model.state = s
@@ -59,7 +59,7 @@ struct Pictures {
         }
         guard all else { return }
         // Everything that can be there at once.
-        s.canUndoSizes = true; s.canUndoLevels = true; s.keys = true; s.keysNote = .permission; s.opensAtLogin = true
+        s.canUndoSizes = true; s.canUndoLevels = true; s.keys = true; s.keysNote = .permission; s.needsPermission = true; s.canUndoWallpaper = true; s.opensAtLogin = true
         model.state = s; model.showsSizes = true
         controls.rows[0] = .init(id: 1, name: "Desk 27", brightness: 1.5, top: 2, volume: 0.4)
         for dark in [true, false] {

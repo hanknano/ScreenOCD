@@ -606,3 +606,115 @@ func apart(_ d: Desk, _ m: [Match], at p: CGPoint) -> Mouse {
     let rms = (n.map { $0 * $0 }.reduce(0, +) / Float(n.count)).squareRoot()
     #expect(rms > 0.08 && rms < 0.105)
 }
+
+// MARK: Back in place
+
+@Test func windowsGoBackToTheirDisplayWhereverItIsNow() throws {
+    var d = [Display(id: "a", name: "A", frame: CGRect(x: 0, y: 0, width: 1000, height: 800)),
+             Display(id: "b", name: "B", frame: CGRect(x: 1000, y: -100, width: 600, height: 1000))]
+    let window = CGRect(x: 1100, y: 0, width: 400, height: 300), place = try #require(Place(window, on: d))
+    #expect(place.display == "b")
+    #expect(place.target(from: window, on: d) == nil)
+    #expect(place.target(from: window.offsetBy(dx: 1, dy: -2), on: d) == nil)
+    // Heaped on A, and B is arranged at the corner this time.
+    d[1].frame.origin = CGPoint(x: 1000, y: 800)
+    #expect(place.target(from: CGRect(x: 50, y: 30, width: 400, height: 300), on: d) == CGRect(x: 1100, y: 900, width: 400, height: 300))
+    // Moved along with its display: nothing to do.
+    #expect(place.target(from: CGRect(x: 1100, y: 900, width: 400, height: 300), on: d) == nil)
+    #expect(place.target(from: CGRect(x: 1100, y: 900, width: 390, height: 300), on: d) != nil)
+}
+
+@Test func windowsStayWhenTheDisplayIsMissingOrHasAnotherSize() throws {
+    var d = [Display(id: "a", name: "A", frame: CGRect(x: 0, y: 0, width: 1000, height: 800)),
+             Display(id: "b", name: "B", frame: CGRect(x: 1000, y: 0, width: 600, height: 1000))]
+    let place = try #require(Place(CGRect(x: 1100, y: 0, width: 400, height: 300), on: d)), heap = CGRect(x: 0, y: 0, width: 400, height: 300)
+    d[1].frame.size.width = 700
+    #expect(place.target(from: heap, on: d) == nil)
+    d.removeLast()
+    #expect(place.target(from: heap, on: d) == nil)
+    #expect(Place(CGRect(x: -9000, y: 0, width: 400, height: 300), on: d) == nil)
+}
+
+@Test func aWindowBelongsToTheDisplayWithMostOfIt() {
+    let d = [Display(id: "a", name: "A", frame: CGRect(x: 0, y: 0, width: 1000, height: 800)),
+             Display(id: "b", name: "B", frame: CGRect(x: 1000, y: 0, width: 600, height: 1000))]
+    #expect(Place(CGRect(x: 700, y: 0, width: 500, height: 300), on: d)?.display == "a")
+    #expect(Place(CGRect(x: 900, y: 0, width: 500, height: 300), on: d)?.display == "b")
+}
+
+// MARK: One picture
+
+/// Displays of different sizes, resolutions and heights on the desk, with frames of 20 mm between the pictures.
+@Test func aSlantedLineInThePictureIsStraightOnTheDesk() throws {
+    let desk = Desk(displays: [Display(id: "a", name: "A", frame: CGRect(x: 0, y: 0, width: 3200, height: 1800), reportedMM: CGSize(width: 600, height: 340)),
+                               Display(id: "b", name: "B", frame: CGRect(x: 3200, y: -300, width: 1700, height: 3000), reportedMM: CGSize(width: 400, height: 710))],
+                    mm: [CGRect(x: 0, y: 200, width: 600, height: 337.5), CGRect(x: 620, y: 0, width: 402.33, height: 710)])
+    let frames = try #require(Layout.picture(desk.displays, matches: [desk.match(0, 1)], gap: 20 / 337.5))
+    for size in [CGSize(width: 6000, height: 4000), CGSize(width: 2000, height: 5000)] {
+        let parts = Spread.parts(frames, picture: size)
+        // Where a point of the desk is in the picture, in pixels, seen through one display and through the other.
+        func pixel(_ i: Int, _ x: Double, _ y: Double) -> CGPoint {
+            let r = desk.mm[i], p = parts[i]
+            return CGPoint(x: (p.minX + (x - r.minX) / r.width * p.width) * size.width, y: (p.minY + (y - r.minY) / r.height * p.height) * size.height)
+        }
+        for (x, y) in [(600.0, 250.0), (610, 400), (620, 520)] {
+            let a = pixel(0, x, y), b = pixel(1, x, y)
+            #expect(abs(a.x - b.x) < 3 && abs(a.y - b.y) < 3, "\(a) \(b)")
+        }
+        for p in parts { #expect(p.minX > -1e-9 && p.minY > -1e-9 && p.maxX < 1 + 1e-9 && p.maxY < 1 + 1e-9) }
+        // Not squashed.
+        for (p, r) in zip(parts, desk.mm) { #expect(abs(p.width * size.width / (p.height * size.height) / (r.width / r.height) - 1) < 0.01) }
+    }
+}
+
+@Test func theGapGoesOnTheOtherSideToo() throws {
+    let desk = Desk(displays: [Display(id: "b", name: "B", frame: CGRect(x: 0, y: 0, width: 1000, height: 1000), reportedMM: CGSize(width: 300, height: 300)),
+                               Display(id: "a", name: "A", frame: CGRect(x: -1000, y: 0, width: 1000, height: 1000), reportedMM: CGSize(width: 300, height: 300))],
+                    mm: [CGRect(x: 320, y: 0, width: 300, height: 300), CGRect(x: 0, y: 0, width: 300, height: 300)])
+    let p = try #require(Layout.picture(desk.displays, matches: [desk.match(1, 0)], gap: 0.1))
+    #expect(abs(p[0].minX - p[1].maxX - 0.1) < 1e-9)
+    #expect(abs(Spread.usualGap(desk.displays) - 20 / 300) < 1e-9)
+}
+
+@Test func rulersGoOnFromOneDisplayToTheNext() throws {
+    let desk = Desk(displays: [Display(id: "a", name: "A", frame: CGRect(x: 0, y: 0, width: 3200, height: 1800), reportedMM: CGSize(width: 600, height: 337.5)),
+                               Display(id: "b", name: "B", frame: CGRect(x: 3200, y: -300, width: 1700, height: 3000), reportedMM: CGSize(width: 402.33, height: 710))],
+                    mm: [CGRect(x: 0, y: 200, width: 600, height: 337.5), CGRect(x: 620, y: 0, width: 402.33, height: 710)])
+    let mm = Spread.oneMM(desk.displays[0])
+    let g = Guides.of(try #require(Layout.picture(desk.displays, matches: [desk.match(0, 1)], gap: 20 * mm)), gap: 20 * mm, oneMM: mm)
+    for (g, r) in zip(g, desk.mm) {
+        for (a, b) in [(g.frame.minX, r.minX), (g.frame.minY, r.minY), (g.frame.width, r.width), (g.frame.height, r.height)] { #expect(abs(a - b) < 1, "\(g.frame) \(r)") }
+    }
+    #expect(g.map(\.seams) == [[.init(axis: .vertical, far: true)], [.init(axis: .vertical, far: false)]])
+    // One above the other, and a third that touches neither.
+    let f = [CGRect(x: 0, y: 0, width: 300, height: 200), CGRect(x: 50, y: 210, width: 300, height: 200), CGRect(x: 900, y: 0, width: 300, height: 200)]
+    #expect(Guides.of(f, gap: 10, oneMM: 1).map(\.seams) == [[.init(axis: .horizontal, far: true)], [.init(axis: .horizontal, far: false)], []])
+}
+
+@Test func olderSettingsStillLoad() throws {
+    let old = try JSONDecoder().decode(Profiles.self, from: Data(#"{"enabled": true, "sets": {}, "following": true}"#.utf8))
+    #expect(old.keeping == nil && old.wallpapersBefore == nil && old.following == true)
+}
+
+@Test func theOldWallpapersGoBackOnlyWhenNobodyChoseOthers() throws {
+    func store(_ choices: [(String, String)]) throws -> Data {
+        let spaces = Dictionary(uniqueKeysWithValues: choices.enumerated().map { n, c in
+            ("\(n)", ["Desktop": ["LastSet": Date(), "Content": ["Choices": [["Provider": c.0, "Files": [Any](), "Configuration": Data(c.1.utf8)]]]]])
+        })
+        return try PropertyListSerialization.data(fromPropertyList: ["Spaces": spaces], format: .binary, options: 0)
+    }
+    let moving = ("aerials", ""), ours = ("image", "file:///Users/a/Library/Application%20Support/ScreenOCD/Wallpaper/1.png"), other = ("image", "file:///Users/a/cat.png")
+    let before = try store([moving]), folder = URL(fileURLWithPath: "/Users/a/Library/Application Support/ScreenOCD/Wallpaper", isDirectory: true)
+    #expect(WallpaperStore.onlyOurs(now: try store([ours, moving, ours]), before: before, folder: folder))
+    #expect(!WallpaperStore.onlyOurs(now: try store([ours, other]), before: before, folder: folder))
+    #expect(WallpaperStore.onlyOurs(now: try store([ours, other]), before: try store([moving, other]), folder: folder))
+    #expect(!WallpaperStore.onlyOurs(now: Data("?".utf8), before: before, folder: folder))
+    #expect(!WallpaperStore.onlyOurs(now: try store([]), before: before, folder: folder))
+    #expect(!WallpaperStore.onlyOurs(now: try store([("image", "file:///Users/a/Pictures/ScreenOCD/Wallpaper/cat.png")]), before: before, folder: folder))
+    #expect(!WallpaperStore.onlyOurs(now: before, before: Data(), folder: folder))
+    // Spread on one desktop, then on another: the record from before the first counts.
+    #expect(WallpaperStore.toKeep(now: before, before: nil, folder: folder) == before)
+    #expect(WallpaperStore.toKeep(now: try store([ours, moving]), before: before, folder: folder) == before)
+    #expect(WallpaperStore.toKeep(now: try store([ours, other]), before: before, folder: folder) == nil)
+    #expect(WallpaperStore.toKeep(now: try store([other]), before: before, folder: folder) != before)
+}

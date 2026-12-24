@@ -3,7 +3,7 @@
 # RELEASE=1 builds for both kinds of processor and packs build/ScreenOCD.zip.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-1.0.1}"
+VERSION="${VERSION:-1.1}"
 ARCHS=(); [ -n "${RELEASE:-}" ] && ARCHS=(--arch arm64 --arch x86_64)
 swift build -c release --product ScreenOCD ${ARCHS[@]+"${ARCHS[@]}"}
 APP=build/ScreenOCD.app

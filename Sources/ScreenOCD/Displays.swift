@@ -40,6 +40,24 @@ enum Displays {
         CGDisplayCopyAllDisplayModes(id, [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary) as? [CGDisplayMode] ?? []
     }
 
+    /// Puts back the exact modes from before. Numbers can change when a monitor comes back, so they only decide between equals.
+    static func putBack(_ old: [(screen: NSScreen, mode: CGDisplayMode)], _ until: CGConfigureOption) -> Bool {
+        func same(_ a: CGDisplayMode, _ b: CGDisplayMode) -> Bool { mode(a) == mode(b) && a.pixelWidth == b.pixelWidth }
+        let wrong = old.compactMap { s, m -> (CGDirectDisplayID, CGDisplayMode)? in
+            let id = number(s)
+            guard let now = CGDisplayCopyDisplayMode(id), !same(now, m) else { return nil }
+            let fits = every(id).filter { same($0, m) }
+            return (fits.first { $0.ioDisplayModeID == m.ioDisplayModeID } ?? fits.first).map { (id, $0) }
+        }
+        var c: CGDisplayConfigRef?
+        guard !wrong.isEmpty, CGBeginDisplayConfiguration(&c) == .success else { return false }
+        for (id, m) in wrong where CGConfigureDisplayWithDisplayMode(c, id, m, nil) != .success {
+            CGCancelDisplayConfiguration(c)
+            return false
+        }
+        return CGCompleteDisplayConfiguration(c, until) == .success
+    }
+
     /// Unless `forever`, macOS undoes it by itself when ScreenOCD ends, also when it crashes.
     static func resize(_ wanted: [(screen: NSScreen, mode: Mode)], forever: Bool) -> Bool {
         var c: CGDisplayConfigRef?
