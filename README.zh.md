@@ -70,6 +70,10 @@ scripts/build-app.sh        # 生成 build/ScreenOCD.app
 
 说的是我们自己和自己的屏幕，不是拿病开玩笑。强迫症远不只是喜欢横平竖直；需要了解或帮助，可以看[国际强迫症基金会](https://iocdf.org)。
 
+## 支持一下
+
+ScreenOCD 免费，功能都不锁。要是它让你的桌面顺眼了，可以[请我喝杯咖啡](https://github.com/sponsors/hanknano)。
+
 ## 许可证
 
 [MIT](LICENSE)，[引用的第三方代码](THIRD_PARTY_NOTICES.md)

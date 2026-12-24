@@ -70,6 +70,10 @@ Two matched lines give a straight-line mapping between the edges of two displays
 
 It is about us and our screens, not about the illness. Obsessive-compulsive disorder is far more than liking straight lines; the [International OCD Foundation](https://iocdf.org) has information and help.
 
+## Support
+
+ScreenOCD is free, with nothing locked. If it made your desk easier to look at, you can [buy me a coffee](https://github.com/sponsors/hanknano).
+
 ## Licence
 
 [MIT](LICENSE), [third-party notices](THIRD_PARTY_NOTICES.md)
