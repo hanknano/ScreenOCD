@@ -5,7 +5,7 @@
 
 **Several displays that look like one.**
 
-[中文](README.zh.md)
+English · [中文](README.zh.md)
 
 <picture>
 <source media="(prefers-color-scheme: dark)" srcset="docs/panel-dark.png">
@@ -25,7 +25,7 @@ Two displays on one desk, and the pointer comes out two centimetres lower on the
 - **Brightness and volume** of every display in one panel, with extra brightness on Apple displays that keep some for HDR.
 - **Keys** (off at first): the keyboard's brightness and volume keys for monitors too.
 
-Every set of displays is remembered on its own: home, office, only the laptop.
+Every set of displays is remembered on its own: home, office, only the laptop. The app speaks English and Chinese and follows the language of your Mac.
 
 ## What it does not do
 

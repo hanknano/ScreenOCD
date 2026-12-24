@@ -5,7 +5,7 @@
 
 **几台屏，看着像一台。**
 
-[English](README.md)
+[English](README.md) · 中文
 
 <picture>
 <source media="(prefers-color-scheme: dark)" srcset="docs/panel-zh-dark.png">
@@ -25,7 +25,7 @@
 - **亮度和音量**：每台屏都在一个面板里；给 HDR 留了余量的苹果屏还能再亮一截。
 - **亮度键**（默认关）：键盘上的亮度键、音量键也能管外接屏。
 
-每套屏各记各的：家里、公司、只有笔记本。
+每套屏各记各的：家里、公司、只有笔记本。App 有中文和英文，跟着系统语言走。
 
 ## 不做什么
 
