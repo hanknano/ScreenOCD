@@ -1,5 +1,8 @@
 name: Build and test
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]      # a release tag points at a commit that has been tested there
+  pull_request:
 permissions:
   contents: read
 jobs:
