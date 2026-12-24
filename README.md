@@ -72,4 +72,4 @@ It is about us and our screens, not about the illness. Obsessive-compulsive diso
 
 ## Licence
 
-[MIT](LICENSE)
+[MIT](LICENSE), [third-party notices](THIRD_PARTY_NOTICES.md)

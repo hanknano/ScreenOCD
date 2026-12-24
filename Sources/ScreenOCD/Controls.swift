@@ -46,6 +46,7 @@ final class Controls: ObservableObject {
     private var units: [(unit: Unit, bright: Bool, leads: Bool)] = []
     private var extras: [CGDirectDisplayID: Extra] = [:]
     private var asked = 0
+    private var looking = false
     private let sign = LevelSign()
     var onFound: ((KeyMap) -> Void)?
     var onLearned: (([String: Follow]) -> Void)?
@@ -67,6 +68,7 @@ final class Controls: ObservableObject {
 
     private func find(again: [Double]) {
         asked += 1
+        looking = true
         let turn = asked, screens = Displays.connected().map { (Displays.number($0.screen), $0.display.name) }
         Panel.queue.async { [weak self] in
             let speakers = Speaker.all(), names = screens.map(\.1)
@@ -76,13 +78,14 @@ final class Controls: ObservableObject {
                 return Unit(id: s.0, name: s.1, panel: p, speaker: mine.count == 1 && names.filter { $0 == s.1 }.count == 1 ? mine[0] : nil)
             }
             let values = found.map { ($0.brightness, $0.volume, $0.panel.isApple) }
-            let missing = found.contains { $0.brightness == nil }
+            let missing = found.contains { $0.brightness == nil || $0.panel.hidesVolume }
             let map = KeyMap(found.map {
                 KeyMap.Unit(id: $0.id, name: $0.name, isBuiltin: CGDisplayIsBuiltin($0.id) != 0, hasBrightness: $0.brightness != nil, hasVolume: $0.panel.volume != nil)
             })
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self, turn == self.asked else { return }
+                    self.looking = false
                     self.onFound?(map)
                     self.units = zip(found, values).map { ($0, $1.0 != nil, $1.2) }
                     self.rows = zip(found, values).map { Row(id: $0.id, name: $0.name, brightness: $1.0, top: $1.2 && Extra.has($0.id) ? 2 : 1, volume: $1.1) }
@@ -162,7 +165,14 @@ final class Controls: ObservableObject {
                 symbol = value > 0 ? "speaker.wave.2.fill" : "speaker.slash.fill"
             }
             // It does not answer any more: look for it again, and leave the keys to macOS until it is found.
-            if !took { return DispatchQueue.main.async { MainActor.assumeIsolated { self?.onFound?(KeyMap()); self?.find(again: [6, 15, 30]) } } }
+            if !took {
+                return DispatchQueue.main.async { MainActor.assumeIsolated {
+                    // Once for all the presses that were waiting.
+                    guard let self, !self.looking, self.units.contains(where: { $0.unit === u }) else { return }
+                    self.onFound?(KeyMap())
+                    self.find(again: [6, 15, 30])
+                } }
+            }
             // What the display has now, not what was asked of it.
             let now = symbol == "sun.max.fill" ? u.brightness : u.volume
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.sign.show(symbol, now ?? value, on: id, name: u.name) } }
@@ -180,7 +190,13 @@ final class Controls: ObservableObject {
     var ears: [Listener.Ear] {
         rows.compactMap { r in
             guard let v = r.volume, let u = units.first(where: { $0.unit.id == r.id })?.unit, let s = u.speaker else { return nil }
-            return .init(screen: r.id, name: r.name, device: s.id, volume: v, isMuted: s.isMuted) { x in Panel.queue.async { u.set(volume: x) } } mute: { Panel.queue.async { s.mute() } }
+            return .init(screen: r.id, name: r.name, device: s.id, volume: v, isMuted: s.isMuted) { x in
+                Panel.queue.async {
+                    u.set(volume: x)
+                    // A monitor's own volume does not end what macOS has muted.
+                    if x > 0, s.isMuted { s.mute(false) }
+                }
+            } mute: { Panel.queue.async { s.mute() } }
         }
     }
 

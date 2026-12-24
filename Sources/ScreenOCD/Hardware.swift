@@ -88,6 +88,9 @@ final class Panel: @unchecked Sendable {
         return took
     }
 
+    /// It has a volume, seen before, but does not say so now.
+    var hidesVolume: Bool { channel != nil && volume == nil && UserDefaults.standard.bool(forKey: "volume.obeys.\(uuid)") }
+
     private func hear(_ v: (now: Int, max: Int)) {
         loudest = Double(v.max)
         volume = Double(v.now) / loudest
@@ -193,7 +196,8 @@ final class Panel: @unchecked Sendable {
         // By the number in both paths; where there is none, a display is listed right before its channel.
         typealias Channel = (who: Who?, socket: String?, channel: CFTypeRef)
         let found = listed.map { l -> Channel in
-            let d = l.number != nil && !all.isEmpty ? all[l.number!] : l.before
+            // Not one that has a number of its own: that is another display.
+            let d = l.number.flatMap { all[$0] } ?? (l.number == nil || Socket.number(l.before?.socket) == nil ? l.before : nil)
             return (d?.who, d?.socket, l.channel)
         }
         var out: [CGDirectDisplayID: CFTypeRef] = [:]

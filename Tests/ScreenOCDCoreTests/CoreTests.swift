@@ -375,6 +375,30 @@ func apart(_ d: Desk, _ m: [Match], at p: CGPoint) -> Mouse {
     }
 }
 
+@Test func apartASlowSlantwiseHandIsNotThrownBackForEver() {
+    let d = home(), m = [d.match(0, 1)]
+    for (dx, dy) in [(0.4, 0.4), (0.3, 1.0), (1.0, 0.3)] {
+        var a = apart(d, m, at: CGPoint(x: 3196, y: 1796))
+        a.move(-1, -1)
+        for _ in 0..<60 where a.desk.on(a.p) == 0 { a.move(dx, dy) }
+        #expect(a.desk.on(a.p) == 1 && a.jumps == 1, "\(a.jumps) right by \(dx), \(dy)")
+        let g = a.desk.displays[1].frame
+        var b = apart(d, m, at: CGPoint(x: g.minX + 4, y: g.minY + 4))
+        b.move(1, 1)
+        for _ in 0..<60 where b.desk.on(b.p) == 1 { b.move(-dx, -dy) }
+        #expect(b.desk.on(b.p) == 0 && b.jumps == 1, "\(b.jumps) left by \(dx), \(dy)")
+    }
+}
+
+@Test func apartDownAlongTheEdgeAndOutAtTheCorner() {
+    let d = home()
+    var a = apart(d, [d.match(0, 1)], at: CGPoint(x: 3199.9, y: 1760))
+    for _ in 0..<4 { a.move(0, 9) }
+    for _ in 0..<12 where a.desk.on(a.p) == 0 { a.move(0.3, 9) }
+    for _ in 0..<12 where a.desk.on(a.p) == 0 { a.move(3, 9) }
+    #expect(a.desk.on(a.p) == 1 && a.jumps <= 2, "\(a.jumps) jumps, at \(a.p)")
+}
+
 @Test func apartAnyWildPathCrossesOnlyAtTheSharedEdge() {
     for left in [false, true] {
         var d = home()

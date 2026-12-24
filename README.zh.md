@@ -72,4 +72,4 @@ scripts/build-app.sh        # 生成 build/ScreenOCD.app
 
 ## 许可证
 
-[MIT](LICENSE)
+[MIT](LICENSE)，[引用的第三方代码](THIRD_PARTY_NOTICES.md)

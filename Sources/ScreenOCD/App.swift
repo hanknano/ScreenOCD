@@ -18,6 +18,7 @@ final class App: NSObject, NSApplicationDelegate {
     private var listener: Listener?
     private var resizing = false
     private var holding = false         // keeps the displays together
+    private var waking = 0
     private var refused: [Display] = [] // macOS did not take these apart
     private var running: [Display] = []
     private var seen: [String: CGRect] = [:]
@@ -109,11 +110,20 @@ final class App: NSObject, NSApplicationDelegate {
     }
 
     /// While the displays slept macOS may have put them back side by side, and refused to have them moved.
-    private func woke() {
+    /// Some displays take their time.
+    private func woke(again: [Double] = [3, 6, 12, 30]) {
         refused = []
+        waking += 1
+        let turn = waking
         refresh()
         controls.find()
+        guard isAsleep, let wait = again.first else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            MainActor.assumeIsolated { if let self, turn == self.waking { self.woke(again: Array(again.dropFirst())) } }
+        }
     }
+
+    private var isAsleep: Bool { Displays.connected().contains { CGDisplayIsAsleep(Displays.number($0.screen)) != 0 } }
 
     private func stop() {
         aligner?.finish(nil)
@@ -128,8 +138,12 @@ final class App: NSObject, NSApplicationDelegate {
     }
 
     private func refresh() {
-        // Nothing can be arranged now; `woke` does it.
-        if Displays.connected().contains(where: { CGDisplayIsAsleep(Displays.number($0.screen)) != 0 }) { return pointer.run(nil) }
+        // Nothing can be arranged now; `woke` does it, or the next change macOS reports, whatever it is.
+        if isAsleep {
+            running = []
+            seen = [:]
+            return pointer.run(nil)
+        }
         defer { seen = places(Displays.connected().map(\.display)) }
         let screens = Displays.connected(), d = screens.map(\.display)
         let on = profiles.enabled && aligner == nil && leveler == nil && !resizing && !holding && d.count > 1
@@ -311,7 +325,7 @@ final class App: NSObject, NSApplicationDelegate {
                     CGRestorePermanentDisplayConfiguration()
                     // Unless another program had set the sizes for the time being only.
                     let back = pick(before).filter { Displays.modes($0.screen)?.current != $0.mode }
-                    if !back.isEmpty { _ = Displays.resize(back, forever: true) }
+                    if !back.isEmpty { _ = Displays.resize(back, forever: false) }
                     if keep { self.say(tr("sizes.failed"), "") }
                 }
                 self.resizing = false

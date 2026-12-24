@@ -3,7 +3,7 @@
 # RELEASE=1 builds for both kinds of processor and packs build/ScreenOCD.zip.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-1.0}"
+VERSION="${VERSION:-1.0.1}"
 ARCHS=(); [ -n "${RELEASE:-}" ] && ARCHS=(--arch arm64 --arch x86_64)
 swift build -c release --product ScreenOCD ${ARCHS[@]+"${ARCHS[@]}"}
 APP=build/ScreenOCD.app
@@ -13,7 +13,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 vtool -set-build-version macos 14.0 "$(xcrun --show-sdk-version)" -replace -output "$APP/Contents/MacOS/ScreenOCD" "$(swift build -c release ${ARCHS[@]+"${ARCHS[@]}"} --show-bin-path)/ScreenOCD"
 # Debug entries hold the paths of the computer it was built on.
 strip -S -x "$APP/Contents/MacOS/ScreenOCD"
-cp -R Sources/ScreenOCD/Resources/*.lproj Sources/ScreenOCD/Resources/AppIcon.icns "$APP/Contents/Resources/"
+cp -R Sources/ScreenOCD/Resources/*.lproj Sources/ScreenOCD/Resources/AppIcon.icns LICENSE THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
 cat > "$APP/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
